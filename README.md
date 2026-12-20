@@ -3,6 +3,28 @@
 A Windows PC simulates an always-on home AI appliance. It runs a local web UI,
 SQLite personal memory and text documents, and local Ollama model inference.
 No cloud API key or Python package dependencies.
+## Technical Architecture
+
+           Personal AI Hub V0.2
+                    │
+          Browser Interface
+             index.html
+                    │
+              Python Backend
+                 hub.py
+                    │
+          ┌─────────┴─────────┐
+          │                   │
+    Personal Memory     Inference Layer
+       SQLite             engines.py
+                              │
+                    ┌─────────┴─────────┐
+                    │                   │
+                 Ollama             llama.cpp
+                    │                   │
+                    └─────────┬─────────┘
+                              │
+                       Windows Laptop
 
 ## Windows setup
 1. Install Python 3.10+ from https://www.python.org/downloads/windows/ (enable PATH).
