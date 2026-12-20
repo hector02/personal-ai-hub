@@ -1,4 +1,5 @@
 import tempfile
+import sqlite3
 import unittest
 from pathlib import Path
 from unittest.mock import patch,Mock
@@ -13,7 +14,7 @@ class Retrieval(unittest.TestCase):
             f=patch.object(hub,k,v)
             f.start()
             self.addCleanup(f.stop)
-        with hub.connect() as db:
+        with hub.session() as db:
             db.execute("INSERT INTO records(title,body,kind) VALUES('Vehicle','secret insurance renewal','memory')")
             db.commit()
             memory.migrate(db)
@@ -21,6 +22,22 @@ class Retrieval(unittest.TestCase):
             body='Cover page\fThe vehicle policy expires in March.'
             rid=db.execute("INSERT INTO records(title,body,kind) VALUES('demo.pdf',?,'pdf')",(body,)).lastrowid
             memory.split(db,rid,body,True)
+
+    def test_close_after_commit(self):
+        with hub.session() as db:
+            db.execute("INSERT INTO chat(role,content) VALUES('user','saved')")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        self.assertEqual(hub.history()[0]['content'], 'saved')
+
+    def test_close_after_rollback(self):
+        with self.assertRaisesRegex(RuntimeError, "abort"):
+            with hub.session() as db:
+                db.execute("INSERT INTO chat(role,content) VALUES('user','discard')")
+                raise RuntimeError("abort")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
+        self.assertEqual(hub.history(), [])
 
     def test_hybrid(self):
         def fake(route,body=None):
@@ -38,7 +55,7 @@ class Retrieval(unittest.TestCase):
     def test_keyword_and_chat(self,_):
         engine=Mock()
         engine.run.return_value=dict(answer='March [1]')
-        with hub.connect() as db:
+        with hub.session() as db:
             db.execute("INSERT INTO chat(role,content) VALUES('user','secret')")
         r=hub.ask('vehicle','model',engine,True)
         self.assertEqual(r['method'],'Keyword')
@@ -47,7 +64,7 @@ class Retrieval(unittest.TestCase):
         self.assertEqual(hub.history()[-1]['sources'][0]['page'],2)
         self.assertTrue(hub.ask('volcano','model',engine,True)['skipped'])
         engine.run.assert_called_once()
-        with hub.connect() as db:
+        with hub.session() as db:
             db.execute("DELETE FROM records WHERE kind='pdf'")
             self.assertEqual(db.execute("SELECT COUNT(*) FROM citations").fetchone()[0],0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM passages").fetchone()[0],1)

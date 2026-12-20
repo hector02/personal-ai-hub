@@ -1,6 +1,7 @@
 """Personal AI Hub v0.3 — localhost-only prototype, standard library."""
 import memory
 import argparse
+from contextlib import closing, contextmanager
 import json
 import os
 import re
@@ -23,22 +24,33 @@ BENCH = "Explain in three sentences how a home server can organize photos and do
 def connect():
     DATA.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB)
-    db.execute("PRAGMA foreign_keys=ON")
-    db.row_factory = sqlite3.Row
-    db.executescript("""
-      CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY, title TEXT NOT NULL,
-        body TEXT NOT NULL, kind TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
-      CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, role TEXT NOT NULL,
-        content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
-    """)
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+          CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+            body TEXT NOT NULL, kind TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+          CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, role TEXT NOT NULL,
+            content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+        """)
+    except BaseException:
+        db.close()
+        raise
     return db
 
+@contextmanager
+def session():
+    """Commit or roll back before releasing the SQLite file handle."""
+    with closing(connect()) as db, db:
+        yield db
+
+
 def records():
-    with connect() as db:
+    with session() as db:
         return [dict(x) for x in db.execute("SELECT id,title,kind,created,length(body) AS size FROM records ORDER BY id DESC")]
 
 def history():
-    with connect() as db:
+    with session() as db:
         return [dict(role=r['role'],content=r['content'],sources=memory.citations(db,r['id']))
                 for r in db.execute("SELECT * FROM chat ORDER BY id DESC LIMIT 100")][::-1]
 
@@ -62,7 +74,7 @@ def ask(question, model, engine, docs=False):
     else:
         result=engine.run(model,[{"role":"system","content":system},*prior,{"role":"user","content":question}],600)
     answer=result['answer']
-    with connect() as db:
+    with session() as db:
         db.executemany("INSERT INTO chat(role,content) VALUES(?,?)",[("user",question),("assistant",answer)])
         msg=db.execute("SELECT last_insert_rowid()").fetchone()[0]
         db.executemany("INSERT INTO citations SELECT ?,id,? FROM passages WHERE id=?",
@@ -98,11 +110,11 @@ class Handler(BaseHTTPRequestHandler):
                     engines[name]=[m for m in engine.models() if 'embed' not in m.lower() and 'all-minilm' not in m.lower()]
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     engines[name]=None
-            with connect() as db:
+            with session() as db:
                 state=memory.status(db,memory.version())
             return self.send(dict(engines=engines,records=records(),history=history(),index=state))
         if self.path=="/api/records":
-            with connect() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
+            with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
         if self.path=="/api/search":
             return self.send({"error":"Use chat or search from the interface"},405)
         self.send({"error":"Not found"},404)
@@ -125,15 +137,15 @@ class Handler(BaseHTTPRequestHandler):
                     body=memory.extract(body)
                 if not title or not body or len(title)>200 or len(body)>500_000 or kind not in ("memory","document","pdf"):
                     raise ValueError("A title and text are required. Limit: 500,000 characters.")
-                with connect() as db:
+                with session() as db:
                     cur=db.execute("INSERT INTO records(title,body,kind) VALUES(?,?,?)",(title,body,kind))
                     memory.split(db,cur.lastrowid,body,kind=="pdf")
-                with connect() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
+                with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
             if self.path=="/api/delete":
-                with connect() as db: db.execute("DELETE FROM records WHERE id=?",(int(data["id"]),))
-                with connect() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
+                with session() as db: db.execute("DELETE FROM records WHERE id=?",(int(data["id"]),))
+                with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
             if self.path=="/api/clear-chat":
-                with connect() as db: db.execute("DELETE FROM chat")
+                with session() as db: db.execute("DELETE FROM chat")
                 return self.send({"ok":True})
             if self.path=="/api/search":
                 return self.send(memory.search(connect,str(data.get("question","")),data.get("docs") is True))
@@ -161,7 +173,7 @@ def main():
     p.add_argument("--port",type=int,default=8765)
     p.add_argument("--no-browser",action="store_true")
     args=p.parse_args()
-    with connect() as db: memory.migrate(db)
+    with session() as db: memory.migrate(db)
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
     url=f"http://127.0.0.1:{args.port}"
     print(f"Personal AI Hub: {url}\nLocal data: {DATA}\nPress Ctrl+C to stop.",flush=True)
