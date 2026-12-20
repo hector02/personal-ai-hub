@@ -1,3 +1,5 @@
+# Version 0.3 — see V03.md for PDF import, embedding setup and upgrade instructions.
+
 # Personal AI Hub — prototype 0.1
 
 A Windows PC simulates an always-on home AI appliance. It runs a local web UI,
