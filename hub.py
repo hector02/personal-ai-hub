@@ -179,8 +179,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("Content-Length",str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        # A browser may disconnect while a status request is in progress.
+        # Do not retry a partially transmitted response on the same socket.
+        try:
+            self.end_headers()
+            self.wfile.write(payload)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
     @preferences.consistent
     def handle_one_request(self):
         return super().handle_one_request()
