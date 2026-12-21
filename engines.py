@@ -13,6 +13,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 def sample():
+    try:
+        return _sample()
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError, AttributeError):
+        return None  # restricted /proc or unavailable OS counters
+
+def _sample():
     if os.name == "nt":
         kernel = ctypes.windll.kernel32
         ticks = [ctypes.c_ulonglong() for _ in range(3)]

@@ -9,6 +9,7 @@ import threading
 import time
 from zipfile import ZipFile
 import memory
+import monitor
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS roots(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT UNIQUE,
@@ -59,33 +60,6 @@ def extract(raw,ext):
         return '\n'.join(lines).strip()
     return raw.decode('utf-8-sig').strip()
 
-def windows_events(path,stop,wake,live):
-    import ctypes as c
-    from ctypes import wintypes as w
-    k=c.WinDLL('kernel32',use_last_error=True)
-    start=k.FindFirstChangeNotificationW
-    start.argtypes=[w.LPCWSTR,w.BOOL,w.DWORD]
-    start.restype=w.HANDLE
-    wait=k.WaitForSingleObject
-    wait.argtypes=[w.HANDLE,w.DWORD]
-    wait.restype=w.DWORD
-    again=k.FindNextChangeNotification
-    close=k.FindCloseChangeNotification
-    again.argtypes=close.argtypes=[w.HANDLE]
-    h=start(str(path),True,0x1|0x2|0x8|0x10)
-    if h in (None,c.c_void_p(-1).value): return
-    try:
-        live.set()
-        wake.set()
-        while not stop.is_set():
-            code=wait(h,500)
-            if code==258: continue
-            if code!=0 or not again(h): break
-            wake.set()
-    finally:
-        live.clear()
-        close(h)
-
 class Sync:
     def __init__(self,session,connect,data,period=300):
         self.session,self.connect,self.data=session,connect,data.resolve()
@@ -103,6 +77,7 @@ class Sync:
                 count(distinct rid) AS docs FROM roots LEFT JOIN files ON root=roots.id GROUP BY roots.id""")]
             for r in rows:
                 item=self.listeners.get(r['id'])
+                r['backend']=monitor.BACKEND
                 r['live']=bool(item and item[1].is_set())
             counts=db.execute('SELECT count(*),count(vector) FROM passages').fetchone()
         return dict(roots=rows,phase=self.phase,total=counts[0],stored=counts[1])
@@ -207,9 +182,9 @@ class Sync:
         for key,path in sources.items():
             if self.end.is_set():return
             try:
-                if os.name=='nt' and key not in self.listeners and path.is_dir() and safe(path):
+                if monitor.BACKEND and key not in self.listeners and path.is_dir() and safe(path):
                     stop,live=threading.Event(),threading.Event()
-                    t=threading.Thread(target=windows_events,args=(path,stop,self.wake,live),daemon=True)
+                    t=threading.Thread(target=monitor.watch,args=(path,stop,self.wake,live),daemon=True)
                     self.listeners[key]=(stop,live,t)
                     t.start()
                 self.scan(key,path)

@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import folders
+import monitor
 import hub
 import memory
 
@@ -58,7 +59,7 @@ class Folders(unittest.TestCase):
         self.sync.wake.set()
         self.wait('cactus')
 
-    @unittest.skipUnless(folders.os.name=='nt','Windows notifications only')
+    @unittest.skipUnless(monitor.BACKEND,'Native backend required')
     def test_native_change(self):
         self.sync.worker.start()
         time.sleep(2)
@@ -66,7 +67,33 @@ class Folders(unittest.TestCase):
         self.doc.write_text('sapphire')
         self.wait('sapphire')
 
+    @unittest.skipUnless(monitor.BACKEND,'Native backend required')
+    def test_nested_move_delete(self):
+        self.sync.worker.start()
+        nested=self.root/'new'/'deep'
+        nested.mkdir(parents=True)
+        doc=nested/'first.txt'
+        doc.write_text('sunlight')
+        self.wait('sunlight')
+        time.sleep(1)
+        doc=doc.rename(nested/'second.txt')
+        doc.write_text('moonstone')
+        self.wait('moonstone')
+        self.assertIn('second.txt',self.find('moonstone')[0]['title'])
+        doc.unlink()
+        until=time.monotonic()+6
+        while time.monotonic()<until and self.find('moonstone'): time.sleep(.05)
+        self.assertFalse(self.find('moonstone'))
+
+    def test_overflow(self):
+        self.assertTrue(monitor.rebuild_needed(monitor.HEADER.pack(-1,0x4000,0,0)))
+        self.assertFalse(monitor.rebuild_needed(monitor.HEADER.pack(1,8,0,0)))
+
+    @patch.object(monitor,'BACKEND',None)
     def test_periodic(self):
+        self.sync.close()
+        self.sync=self.create()
+
         self.sync.period=.15
         self.sync.worker.start()
         time.sleep(.25)
