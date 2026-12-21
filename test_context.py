@@ -24,7 +24,7 @@ class PromptContext(unittest.TestCase):
         self.add('budget.txt', 'BlueFalcon742 budget is 75 lakh.')
         self.engine = Mock()
         self.engine.run.return_value = {'answer': '75 lakh [1]'}
-        first = hub.ask('BlueFalcon742 original question', 'stub', self.engine)
+        first = hub.ask('BlueFalcon742 overview', 'stub', self.engine)
         self.assertEqual(len(first['sources']), 2)
 
     def add(self, title, text):
@@ -34,7 +34,8 @@ class PromptContext(unittest.TestCase):
             memory.split(db, rid, text)
 
     def follow_up(self, docs=False):
-        hub.ask('BlueFalcon742 budget?', 'stub', self.engine, docs)
+        # Ask for the whole project to exercise identical and partially deleted source sets.
+        hub.ask('Tell me everything about BlueFalcon742', 'stub', self.engine, docs)
         return self.engine.run.call_args.args[1]
 
     def remove_budget(self):
@@ -46,7 +47,7 @@ class PromptContext(unittest.TestCase):
         messages = self.follow_up()
         self.assertIn('project.txt', str(messages))
         self.assertNotIn('75 lakh', str(messages))
-        self.assertNotIn('original question', str(messages))
+        self.assertNotIn('overview', str(messages))
         self.assertEqual(hub.history()[1]['content'], '75 lakh [1]')
 
     def test_replacement(self):
@@ -55,23 +56,23 @@ class PromptContext(unittest.TestCase):
         messages = self.follow_up()
         self.assertIn('90 lakh', str(messages))
         self.assertNotIn('75 lakh', str(messages))
-        self.assertNotIn('original question', str(messages))
+        self.assertNotIn('overview', str(messages))
 
     def test_same_sources_only_user_question(self):
         messages = self.follow_up()
-        self.assertIn('original question', messages[1]['content'])
+        self.assertIn('overview', messages[1]['content'])
         self.assertEqual([m['role'] for m in messages], ['system', 'user', 'user'])
 
     def test_documents_only(self):
-        self.assertNotIn('original question', str(self.follow_up(True)))
+        self.assertNotIn('overview', str(self.follow_up(True)))
 
     def test_clear_chat(self):
         with hub.session() as db:
             db.execute('DELETE FROM chat')
             self.assertEqual(db.execute('SELECT count(*) FROM turn_sources').fetchone()[0], 0)
-        self.assertNotIn('original question', str(self.follow_up()))
+        self.assertNotIn('overview', str(self.follow_up()))
 
     def test_legacy_history(self):
         with hub.session() as db:
             db.execute('DELETE FROM turn_sources')
-        self.assertNotIn('original question', str(self.follow_up()))
+        self.assertNotIn('overview', str(self.follow_up()))

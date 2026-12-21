@@ -1,5 +1,6 @@
 """Local, persistent hybrid retrieval for small household collections."""
 import preferences
+import retrieval
 import array
 import base64
 import io
@@ -23,8 +24,6 @@ CREATE TABLE IF NOT EXISTS citations(
  passage INTEGER REFERENCES passages(id) ON DELETE CASCADE,
  number INTEGER, PRIMARY KEY(msg,number));
 """
-STOP = set("the a an is are my i what when where how to of for in on do me and can you tell did does this it that was".split())
-
 def split(db, rid, body, pdf=False):
     pages = body.split('\f') if pdf else [body]
     for page, text in enumerate(pages,1):
@@ -115,18 +114,16 @@ def index(connect, reset=False):
     finally:
         LOCK.release()
 
-def words(s):
-    return set(re.findall(r'\w+',s.casefold()))-STOP
-
 def source(row,number):
     return dict(id=row['record_id'],title=row['title'],page=row['page'],offset=row['pos'],
                 excerpt=row['text'],passage=row['id'],number=number)
 
-def search(connect,q,docs=False):
+def search(connect,q,docs=False,*,for_prompt=False):
     q=q.strip()[:2000]
     if not q:
         raise ValueError('Enter a question.')
-    terms=words(q)
+    terms=retrieval.terms(q)
+    anchors=retrieval.identifiers(terms)
     with closing(connect()) as db:
         ver=version()
         state=status(db,ver)
@@ -140,14 +137,15 @@ def search(connect,q,docs=False):
         for r in db.execute('SELECT p.*,r.title,r.kind FROM passages p JOIN records r ON r.id=p.record_id'):
             if docs and r['kind']=='memory':
                 continue
-            overlap=len(terms & words(r['title']+' '+r['text']))/max(1,len(terms))
+            tokens=retrieval.terms(r['title'].split('/')[-1]+' '+r['text'])
             sim=0
             if vector is not None and r['version']==ver and r['vector']:
                 v=array.array('f',r['vector'])
                 if len(v)==len(vector):
                     sim=sum(x*y for x,y in zip(v,vector))
-            if overlap or sim>=0.32:
-                ranked.append((0.55*overlap+max(0,sim),r['id'],r))
+            score=retrieval.score(terms,anchors,tokens,sim,for_prompt)
+            if score is not None:
+                ranked.append((score,r['id'],r))
         ranked.sort(reverse=True)
         method='Hybrid' if vector is not None else 'Keyword'
         return dict(sources=[source(r,i) for i,(_,_,r) in enumerate(ranked[:4],1)],method=method,index=state)
