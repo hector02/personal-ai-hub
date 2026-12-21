@@ -1,6 +1,11 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Personal AI Hub</title><style>
 :root{font:15px/1.6 system-ui,sans-serif;color:#ecf3f6;background:#111a20;--panel:#1a282f;--edge:#31434a;--accent:#a5e6cc;--muted:#9fb3b9}*{box-sizing:border-box}body{margin:0}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--edge);border-radius:10px;padding:9px 14px;background:#23363e;color:#edf7f3}button:hover{background:#344e54}button:disabled{opacity:.5;cursor:wait}button.primary{background:var(--accent);color:#142820;border-color:transparent;font-weight:650}input,textarea,select{width:100%;background:#142127;color:#fff;border:1px solid var(--edge);border-radius:10px;padding:10px;outline-color:var(--accent)}textarea{resize:vertical}header{display:flex;justify-content:space-between;gap:15px;align-items:center;padding:22px 5vw;border-bottom:1px solid var(--edge)}h1{font-size:21px;margin:0;letter-spacing:-.5px}h2{font-size:17px;margin:0 0 14px}small,.muted{color:var(--muted)}.status{border:1px solid var(--edge);padding:6px 12px;border-radius:20px;color:var(--accent);white-space:nowrap}.layout{max-width:1280px;margin:25px auto;padding:0 20px;display:grid;grid-template-columns:320px 1fr;gap:18px}.panel{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:20px}.side{display:flex;flex-direction:column;gap:18px}.field{display:block;margin:8px 0}.record{border-top:1px solid var(--edge);padding:12px 0;display:flex;gap:8px;justify-content:space-between;align-items:center;word-break:break-word}.record button{font-size:12px;padding:5px 8px}.chat{display:flex;flex-direction:column;min-height:600px}.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:15px}.bar select{max-width:220px}.messages{flex:1;min-height:330px;max-height:58vh;overflow-y:auto;padding:12px 3px;display:flex;flex-direction:column;gap:14px}.msg{white-space:pre-wrap;overflow-wrap:anywhere;padding:15px 18px;background:#23343b;border-radius:13px;max-width:95%;align-self:flex-start}.msg.user{background:#315548;align-self:flex-end}.msg strong{display:block;color:var(--accent);font-size:12px;margin-bottom:6px}.source{border:1px solid var(--edge);padding:10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;font-size:13px;color:#c8d7d8}.compose{border-top:1px solid var(--edge);padding-top:16px}.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}.error{color:#ffc3a8;white-space:pre-wrap}.empty{margin:auto;text-align:center;color:var(--muted);max-width:380px}.empty h2{font-size:26px;color:#eaf7f1}.file{font-size:13px}.privacy{font-size:12px;color:var(--muted);margin-top:10px}@media(max-width:760px){.layout{grid-template-columns:1fr}.chat{min-height:520px;grid-row:1}.bar{flex-wrap:wrap}.status{white-space:normal}header{padding:15px}}
-.bar{flex-wrap:wrap;margin:0 0 8px}.bar select{flex:1;min-width:135px;max-width:none}.bar button{font-size:14px}.meter{overflow:auto;margin-top:12px}table{width:100%;font-size:13px;text-align:left;border-collapse:collapse}th,td{padding:7px;border-bottom:1px solid var(--edge)}th{color:var(--accent)}.bar h2{margin:0}#note{color:var(--accent)}.chat{min-width:0}.messages{min-height:225px}#docs{width:auto;accent-color:var(--accent)}.scope{display:flex;gap:7px;align-items:center;margin-bottom:10px}progress{width:100%;accent-color:var(--accent)}#indexInfo{display:block;margin:6px 0;overflow-wrap:anywhere}#records{max-height:300px;overflow:auto}.source summary{cursor:pointer;color:var(--accent)}#reindex{font-size:13px;padding:7px 10px}#error{overflow-wrap:anywhere}</style></head><body><header><div><h1>◉ Personal AI Hub</h1><small>Local workspace · Prototype 0.3</small></div><div id="state" class="status">Checking local model…</div></header><main class="layout">
+.bar{flex-wrap:wrap;margin:0 0 8px}.bar select{flex:1;min-width:135px;max-width:none}.bar button{font-size:14px}.meter{overflow:auto;margin-top:12px}table{width:100%;font-size:13px;text-align:left;border-collapse:collapse}th,td{padding:7px;border-bottom:1px solid var(--edge)}th{color:var(--accent)}.bar h2{margin:0}#note{color:var(--accent)}.chat{min-width:0}.messages{min-height:225px}#docs{width:auto;accent-color:var(--accent)}.scope{display:flex;gap:7px;align-items:center;margin-bottom:10px}progress{width:100%;accent-color:var(--accent)}#indexInfo{display:block;margin:6px 0;overflow-wrap:anywhere}#records{max-height:300px;overflow:auto}.source summary{cursor:pointer;color:var(--accent)}#reindex{font-size:13px;padding:7px 10px}#error{overflow-wrap:anywhere}#sources{grid-column:1/-1}#sources h2{margin:0}.sourceLine{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.sourceLine input{flex:1;min-width:180px}.rootRow{border-top:1px solid var(--edge);padding:10px 0;margin-top:12px}.rootInfo{min-width:180px;flex:1;overflow-wrap:anywhere}.rootInfo small{display:block}#activity{overflow-wrap:anywhere;color:var(--accent)}#sources .privacy{margin:8px 0}#folderError{margin-top:5px}@media(max-width:760px){#sources{grid-row:1}.chat{grid-row:2}}</style></head><body><header><div><h1>◉ Personal AI Hub</h1><small>Local workspace · Prototype 0.4</small></div><div id="state" class="status">Checking local model…</div></header><main class="layout">
+<section id="sources" class="panel">
+<div class="bar"><h2>Watched folders</h2><small id="activity" role="status"></small></div>
+<div class="sourceLine"><input id="path" aria-label="Full local folder path" placeholder="Paste a local folder path"><button class="primary" id="addRoot">Add folder</button><button id="scan">Scan now</button></div>
+<div class="privacy">Includes subfolders. The Hub stores searchable text on this PC. Use trusted sample files only.</div>
+<div id="folderError" class="error" role="alert"></div><div id="roots"></div></section>
 <aside class="side"><section class="panel"><h2>Personal memory</h2><label class="field">Title<input id="title" placeholder="e.g. Car insurance"></label><label class="field">Information<textarea id="body" rows="4" placeholder="Insurance renewal: 1 January 2027"></textarea></label><button class="primary" id="save">Save memory</button><div class="privacy">Memory is saved to the local database.</div></section>
 <section class="panel"><h2>Documents</h2><input id="file" class="file" type="file" accept=".pdf,.txt,.md,.csv,.json,.log"><button id="import" style="margin-top:10px">Import file</button><div class="privacy">Text PDFs (8 MiB, 200 pages), TXT, Markdown, CSV, JSON and logs. Up to 500,000 characters.</div><h2 style="margin:17px 0 0">Search index</h2><progress id="progress" max="1" value="0"></progress><small id="indexInfo" role="status"></small><button id="reindex">Index records</button><div id="records"></div></section></aside>
 <section class="panel chat"><div class="bar"><select id="engine" aria-label="Inference engine"></select><select id="model" aria-label="Local model"><option>No local model</option></select><button id="refresh">Refresh</button></div><div class="bar"><button id="load">Load</button><button id="unload">Unload</button><button id="bench">Run benchmark</button><small id="note" role="status"></small></div>
@@ -98,5 +103,40 @@ $('search').onclick=()=>run(async()=>{let q=$('question').value.trim();if(!q)thr
 $('ask').onclick=()=>run(async()=>{let q=$('question').value.trim();if(!q)throw Error('Enter a question.');let pending=msg('assistant','Running locally…');try{let r=await api('chat',{question:q,docs:$('docs').checked,...selected()});pending.remove();showIndex(r.index);msg('user',q);msg('assistant',r.answer,r.sources,r.skipped?'No matches':r.method+' · '+metrics(r));$('question').value=''}catch(e){pending.remove();throw e}});
 $('clear').onclick=()=>run(async()=>{if(confirm('Delete all saved chat messages? Memory and documents are kept.')){await api('clear-chat',{});$('messages').replaceChildren();}});
 $('refresh').onclick=()=>run(()=>refresh());$('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ask').click()}});
+let lastRoots='',syncBusy=false;
+function paintFolders(view){
+ $('activity').textContent=view.phase+' · '+view.stored+' / '+view.total+' passages with vectors';
+ if(!busy&&idx.available&&view.total!==idx.total)showIndex({...idx,total:view.total,ready:view.stored});
+ const state=JSON.stringify(view.roots);
+ if(lastRoots===state)return;
+ lastRoots=state;
+ $('roots').replaceChildren();
+ for(const r of view.roots){
+   const row=document.createElement('div'),info=document.createElement('div'),detail=document.createElement('small');
+   row.className='sourceLine rootRow';info.className='rootInfo';info.textContent=r.path;
+   detail.textContent=[r.paused?'Paused':r.live?'Hybrid':'Periodic',r.files+' files',r.docs+' indexed documents',r.note,r.checked].filter(Boolean).join(' · ');
+   info.append(detail);row.append(info);
+   for(const action of [r.paused?'Resume':'Pause','Remove']){
+     const b=document.createElement('button');b.textContent=action;
+     b.onclick=()=>{if(action!=='Remove'||confirm('Remove indexed text for this folder? Original files and saved chats will remain.'))syncAction(action.toLowerCase(),r.id)};
+     row.append(b)
+   }
+   $('roots').append(row)
+ }
+}
+async function syncAction(action,id){
+ if(syncBusy)return;
+ syncBusy=true;
+ try{
+  if(action)$('folderError').textContent='';
+  const v=await api('folders',action?{action,id,path:$('path').value}:undefined);
+  if(action==='add')$('path').value='';
+  paintFolders(v);
+ }catch(e){$('folderError').textContent=e.message}
+ finally{syncBusy=false}
+}
+$('addRoot').onclick=()=>{if($('path').value.trim()&&confirm('Index supported documents in this folder and all subfolders? '+$('path').value))syncAction('add')};
+$('scan').onclick=()=>syncAction('scan');
+syncAction();setInterval(()=>syncAction(),3000);
 run(()=>refresh(true));
 </script></body></html>

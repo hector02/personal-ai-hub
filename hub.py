@@ -1,5 +1,6 @@
-"""Personal AI Hub v0.3 — localhost-only prototype, standard library."""
+"""Personal AI Hub v0.4 — localhost-only prototype, standard library."""
 import memory
+import folders
 import argparse
 from contextlib import closing, contextmanager
 import json
@@ -47,7 +48,7 @@ def session():
 
 def records():
     with session() as db:
-        return [dict(x) for x in db.execute("SELECT id,title,kind,created,length(body) AS size FROM records ORDER BY id DESC")]
+        return [dict(x) for x in db.execute("SELECT id,title,kind,created,length(body) AS size FROM records WHERE id NOT IN (SELECT rid FROM files) ORDER BY id DESC")]
 
 def history():
     with session() as db:
@@ -103,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/":
             return self.send((ROOT/"index.html").read_text(encoding="utf-8").replace("__TOKEN__",TOKEN),html=True)
         if self.headers.get("X-Hub-Token")!=TOKEN: return self.send({"error":"Unauthorized"},403)
+        if self.path=="/api/folders":
+            return self.send(self.server.sync.status())
         if self.path=="/api/status":
             engines={}
             for name, engine in ENGINES.items():
@@ -129,6 +132,9 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get("Content-Length","0"))
             if n<=0 or n>12_000_000: raise ValueError("Request too large or empty")
             data=json.loads(self.rfile.read(n))
+            if self.path=="/api/folders":
+                self.server.sync.change(data['action'],data)
+                return self.send(self.server.sync.status())
             if self.path=="/api/index":
                 return self.send(memory.index(connect,data.get("reset") is True))
             if self.path=="/api/record":
@@ -142,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
                     memory.split(db,cur.lastrowid,body,kind=="pdf")
                 with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
             if self.path=="/api/delete":
-                with session() as db: db.execute("DELETE FROM records WHERE id=?",(int(data["id"]),))
+                with session() as db: db.execute("DELETE FROM records WHERE id=? AND id NOT IN (SELECT rid FROM files)",(int(data["id"]),))
                 with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
             if self.path=="/api/clear-chat":
                 with session() as db: db.execute("DELETE FROM chat")
@@ -175,10 +181,14 @@ def main():
     args=p.parse_args()
     with session() as db: memory.migrate(db)
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
+    server.sync=folders.Sync(session,connect,DATA)
+    server.sync.worker.start()
     url=f"http://127.0.0.1:{args.port}"
     print(f"Personal AI Hub: {url}\nLocal data: {DATA}\nPress Ctrl+C to stop.",flush=True)
     if not args.no_browser: webbrowser.open(url)
     try: server.serve_forever()
     except KeyboardInterrupt: pass
-    finally: server.server_close()
+    finally:
+        server.sync.close()
+        server.server_close()
 if __name__=="__main__": main()
