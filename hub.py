@@ -1,4 +1,5 @@
-"""Personal AI Hub v0.4 — localhost-only prototype, standard library."""
+"""Personal AI Hub v0.5 — localhost-only prototype, standard library."""
+import preferences
 import memory
 import folders
 import argparse
@@ -91,7 +92,7 @@ def ask(question, model, engine, docs=False):
     if docs and not refs:
         result=dict(answer="I couldn't find that in the imported documents.",skipped=True)
     else:
-        result=engine.run(model,[{"role":"system","content":system},*prior,{"role":"user","content":question}],600)
+        result=engine.run(model,[{"role":"system","content":system},*prior,{"role":"user","content":question}],preferences.current()['tokens'])
     answer=result['answer']
     with session() as db:
         qid = db.execute("INSERT INTO chat(role,content) VALUES('user',?)", (question,)).lastrowid
@@ -121,6 +122,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+    @preferences.consistent
+    def handle_one_request(self):
+        return super().handle_one_request()
+
     def do_GET(self):
         if not self.allowed(): return self.send({"error":"Local access only"},403)
         if self.path=="/":
@@ -137,23 +142,66 @@ class Handler(BaseHTTPRequestHandler):
                     engines[name]=None
             with session() as db:
                 state=memory.status(db,memory.version())
-            return self.send(dict(engines=engines,records=records(),history=history(),index=state))
+            return self.send(dict(settings=preferences.current(),engines=engines,records=records(),history=history(),index=state))
         if self.path=="/api/records":
             with session() as db: return self.send({"records":records(),"index":memory.status(db,memory.version())})
         if self.path=="/api/search":
             return self.send({"error":"Use chat or search from the interface"},405)
         self.send({"error":"Not found"},404)
+    def reject_post(self, reason):
+        # Closing a socket with unread POST data can reset it on Windows.
+        # Discard small fixed-length bodies without decoding or dispatching.
+        self.close_connection = True
+        lengths = self.headers.get_all("Content-Length", [])
+        if (not self.headers.get("Transfer-Encoding") and len(lengths) == 1
+                and re.fullmatch(r"[0-9]{1,5}", lengths[0])
+                and 0 < int(lengths[0]) <= 65536):
+            deadline = time.monotonic() + 1.0
+            remaining = int(lengths[0])
+            previous = self.connection.gettimeout()
+            try:
+                while remaining:
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        break
+                    self.connection.settimeout(timeout)
+                    block = self.rfile.read1(min(8192, remaining))
+                    if not block:
+                        break
+                    remaining -= len(block)
+            except OSError:
+                pass
+            finally:
+                self.connection.settimeout(previous)
+        return self.send({"error": reason}, 403)
+
     def do_POST(self):
         if not self.allowed() or self.headers.get("X-Hub-Token")!=TOKEN:
-            return self.send({"error":"Unauthorized"},403)
+            return self.reject_post("Unauthorized")
         if self.headers.get("Origin") not in (None,"http://"+self.headers.get("Host","")):
-            return self.send({"error":"Origin denied"},403)
+            return self.reject_post("Origin denied")
         try:
             if self.headers.get("Content-Type","").split(";")[0]!="application/json":
                 raise ValueError("JSON required")
             n=int(self.headers.get("Content-Length","0"))
             if n<=0 or n>12_000_000: raise ValueError("Request too large or empty")
             data=json.loads(self.rfile.read(n))
+            if self.path=="/api/settings":
+                return self.send(preferences.save(DATA/'engines.json',data))
+            if self.path=="/api/check":
+                cfg = preferences.validate(data)
+                results = {}
+                for key, name in [('ollama','Ollama'), ('llama','llama.cpp')]:
+                    probe = type(ENGINES[name])()
+                    probe.probe_url = cfg[key]
+                    try:
+                        models = probe.models()
+                        results[name] = dict(models=models, status=f'Connected · {len(models)} models')
+                    except urllib.error.HTTPError as exc:
+                        results[name] = dict(models=[], status=f'HTTP {exc.code} · check API address')
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                        results[name] = dict(models=[], status='Unavailable · check server and port')
+                return self.send(results)
             if self.path=="/api/folders":
                 self.server.sync.change(data['action'],data)
                 return self.send(self.server.sync.status())
@@ -201,6 +249,7 @@ def main():
     p.add_argument("--port",type=int,default=8765)
     p.add_argument("--no-browser",action="store_true")
     args=p.parse_args()
+    preferences.load(DATA/'engines.json')
     with session() as db: memory.migrate(db)
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
     server.sync=folders.Sync(session,connect,DATA)

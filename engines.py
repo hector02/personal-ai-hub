@@ -1,4 +1,5 @@
 """Local inference adapters. No credentials, redirects, proxies or remote endpoints."""
+import preferences
 import ctypes
 import json
 import os
@@ -39,7 +40,7 @@ def _sample():
 
 class Engine:
     def request(self, route, body=None):
-        req = urllib.request.Request(self.url+route, data=json.dumps(body).encode() if body is not None else None,
+        req = urllib.request.Request((getattr(self, 'probe_url', None) or self.url)+route, data=json.dumps(body).encode() if body is not None else None,
                                      headers={'Content-Type':'application/json'})
         return client.open(req,timeout=300 if body is not None else 3)
 
@@ -95,7 +96,9 @@ class Engine:
                     cpu=cpu,ram=after[2] if after else None)
 
 class Ollama(Engine):
-    url = 'http://127.0.0.1:11434'
+    @property
+    def url(self):
+        return preferences.current()['ollama']
     def models(self):
         return [m['name'] for m in self.fetch('/api/tags')['models']
                 if 'cloud' not in m['name'].lower() and not m.get('remote_host') and not m.get('remote_model')]
@@ -103,10 +106,12 @@ class Ollama(Engine):
         self.fetch('/api/generate',dict(model=name,stream=False,keep_alive='10m' if action=='load' else 0))
     def stream(self,name,messages,limit):
         return self.request('/api/chat',dict(model=name,stream=True,messages=messages,
-                            options=dict(num_ctx=4096,num_predict=limit,temperature=0.2)))
+                            options=dict(num_ctx=preferences.current()["context"],num_predict=limit,temperature=preferences.current()["temperature"])))
 
 class LlamaCpp(Engine):
-    url = 'http://127.0.0.1:8080'
+    @property
+    def url(self):
+        return preferences.current()['llama']
     def models(self):
         return [m['id'] for m in self.fetch('/v1/models')['data']
                 if (m.get('status') or {}).get('value') not in ('downloading','incomplete')]
@@ -117,6 +122,6 @@ class LlamaCpp(Engine):
             raise ValueError("Model control requires llama.cpp router mode. Check the server console.") from err
     def stream(self,name,messages,limit):
         return self.request('/v1/chat/completions',dict(model=name,messages=messages,stream=True,
-                            temperature=0.2,max_tokens=limit,timings_per_token=True))
+                            temperature=preferences.current()["temperature"],max_tokens=limit,timings_per_token=True))
 
 ENGINES = {'Ollama':Ollama(), 'llama.cpp':LlamaCpp()}

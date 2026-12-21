@@ -1,4 +1,5 @@
 """Local, persistent hybrid retrieval for small household collections."""
+import preferences
 import array
 import base64
 import io
@@ -9,7 +10,8 @@ import threading
 from contextlib import closing
 from engines import ENGINES
 
-MODEL = 'embeddinggemma'
+def model():
+    return preferences.current()['embedding']
 LOCK = threading.Lock()
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS passages(
@@ -70,14 +72,14 @@ def extract(encoded):
 def version():
     try:
         for m in ENGINES['Ollama'].fetch('/api/tags')['models']:
-            if m.get('name') in (MODEL,MODEL+':latest') and not (m.get('remote_host') or m.get('remote_model')):
-                return MODEL+':'+m['digest'] if m.get('digest') else None
+            if 'cloud' not in str(m.get('name')).lower() and m.get('name') in (model(),model()+':latest') and not (m.get('remote_host') or m.get('remote_model')):
+                return model()+':'+m['digest'] if m.get('digest') else None
     except (OSError,KeyError,TypeError,ValueError):
         pass
     return None
 
 def embed(texts):
-    data=ENGINES['Ollama'].fetch('/api/embed',dict(model=MODEL,input=texts,truncate=True))
+    data=ENGINES['Ollama'].fetch('/api/embed',dict(model=model(),input=texts,truncate=True))
     vectors=data['embeddings']
     if len(vectors)!=len(texts):
         raise ValueError('Incorrect vector count')
@@ -89,12 +91,13 @@ def embed(texts):
 
 def status(db,ver):
     total,ready=db.execute('SELECT COUNT(*),COUNT(CASE WHEN version=? AND vector IS NOT NULL THEN 1 END) FROM passages',(ver,)).fetchone()
-    return dict(total=total,ready=ready,available=bool(ver),model=MODEL)
+    return dict(total=total,ready=ready,available=bool(ver),model=model())
 
+@preferences.consistent
 def index(connect, reset=False):
     ver=version()
     if not ver:
-        raise ValueError('Start Ollama and run ollama pull embeddinggemma first.')
+        raise ValueError('Check Ollama and the configured local embedding model.')
     if not LOCK.acquire(False):
         raise ValueError('Indexing is already in progress.')
     try:
