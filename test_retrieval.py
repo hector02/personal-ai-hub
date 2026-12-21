@@ -45,7 +45,7 @@ class RetrievalPrivacy(unittest.TestCase):
         return {s['title'] for s in self.ask(question)['sources']}
 
     def test_tcp_udp_no_access(self):
-        self.ask(BUDGET)
+        self.ask('Tell me about Falcon900')
         with patch.object(memory,'search',side_effect=AssertionError('retrieval attempted')):
             reply = self.ask(TCP)
         self.assertEqual(reply['scope'],'general')
@@ -86,14 +86,15 @@ class RetrievalPrivacy(unittest.TestCase):
         self.assertEqual(self.titles('Who is the project manager of Falcon900?'),{'manager.txt'})
 
     def test_budget_change_and_deletion(self):
-        self.ask(BUDGET)
-        self.assertIn('85 lakh',str(self.engine.run.call_args))
+        self.assertIn('85 lakh',self.ask(BUDGET)['answer'])
+        self.engine.run.assert_not_called()
         with hub.session() as db:
             db.execute("DELETE FROM records WHERE title='budget.txt'")
         self.add('budget.txt','The approved budget for Falcon900 is 95 lakh rupees.')
-        self.ask(BUDGET)
-        self.assertIn('95 lakh',str(self.engine.run.call_args))
-        self.assertNotIn('85 lakh',str(self.engine.run.call_args))
+        updated = self.ask(BUDGET)
+        self.assertIn('95 lakh',updated['answer'])
+        self.assertNotIn('85 lakh',str(updated))
+        self.engine.run.assert_not_called()
         with hub.session() as db:
             db.execute("DELETE FROM records WHERE title='budget.txt'")
         self.engine.run.reset_mock()
@@ -105,11 +106,12 @@ class RetrievalPrivacy(unittest.TestCase):
         self.assertNotIn('lakh',str(self.engine.run.call_args))
 
     def test_quote_verification_and_history(self):
+        self.add('allocation.txt','The allocation for Plan300 is 85 lakh rupees.')
         for answer, expected in [('No reference','retrieved'),('85 lakh [1]','unverified'),
-                ('"The approved budget for Falcon900 is 95 lakh rupees." [1]','unverified'),
-                ('"The approved budget for Falcon900 is 85 lakh rupees." [1]','quote')]:
+                ('"The allocation for Plan300 is 85 lakh." [1]','unverified'),
+                ('"The allocation for Plan300 is 85 lakh rupees." [1]','quote')]:
             self.engine.run.return_value={'answer':answer}
-            self.assertEqual(self.ask(BUDGET)['sources'][0]['evidence'],expected)
+            self.assertEqual(self.ask('What is the allocation for Plan300?')['sources'][0]['evidence'],expected)
             self.assertEqual(hub.history()[-1]['sources'][0]['evidence'],expected)
 
     def test_invalid_mode_fails_closed(self):

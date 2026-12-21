@@ -1,7 +1,8 @@
-"""Personal AI Hub v0.5.1 — localhost-only prototype, standard library."""
+"""Personal AI Hub v0.6 — localhost-only prototype, standard library."""
 import preferences
 import memory
 import retrieval
+import facts
 import folders
 import argparse
 from contextlib import closing, contextmanager
@@ -35,6 +36,9 @@ def connect():
             body TEXT NOT NULL, kind TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
           CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY, role TEXT NOT NULL,
             content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+          CREATE TABLE IF NOT EXISTS answer_reviews(
+            msg INTEGER PRIMARY KEY REFERENCES chat(id) ON DELETE CASCADE,
+            status TEXT NOT NULL, detail TEXT NOT NULL, expected INTEGER NOT NULL);
           CREATE TABLE IF NOT EXISTS turn_sources(
             answer INTEGER PRIMARY KEY REFERENCES chat(id) ON DELETE CASCADE,
             question INTEGER NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
@@ -58,14 +62,33 @@ def records():
 
 def history():
     with session() as db:
-        return [dict(role=r['role'],content=r['content'],sources=retrieval.evidence(r['content'],memory.citations(db,r['id'])))
-                for r in db.execute("SELECT * FROM chat ORDER BY id DESC LIMIT 100")][::-1]
+        rows=db.execute("""SELECT c.*,a.status,a.detail,a.expected FROM chat c
+                           LEFT JOIN answer_reviews a ON a.msg=c.id ORDER BY c.id DESC LIMIT 100""")
+        messages=[]
+        for row in rows:
+            refs=memory.citations(db,row['id'])
+            stale=len(refs)<(row['expected'] or 0)
+            messages.append(dict(role=row['role'],content=row['content'],
+                sources=retrieval.evidence(row['content'],refs),
+                review='Source changed or removed' if stale else row['status'],
+                detail='Historical answer. Ask again to check current records.' if stale else row['detail']))
+        return messages[::-1]
 
-def ask(question, model, engine, docs=False, mode="auto"):
-    engine.validate(model)
+
+def ask(question, model, engine, docs=False, mode="auto", check_only=False):
     scope = retrieval.route(question, 'documents' if docs and mode != 'general' else mode)
     docs = scope == 'documents'
     general = scope == 'general'
+    query = None if general else facts.request(question)
+    if check_only and not query:
+        raise ValueError("Use a project ID and ask for its budget, launch date or manager in a records mode.")
+    if query:
+        with session() as db:
+            db.execute('BEGIN IMMEDIATE')
+            result = facts.check(db,query,docs)
+            result['scope'] = scope
+            return save_turn(db,question,result,False)
+
     if general:
         found = dict(sources=[], method='General', index=None)
     else:
@@ -102,19 +125,44 @@ def ask(question, model, engine, docs=False, mode="auto"):
     elif docs and not refs:
         result=dict(answer="I couldn't find that in the imported documents.",skipped=True)
     else:
+        engine.validate(model)
         result=engine.run(model,[{"role":"system","content":system},*prior,{"role":"user","content":question}],preferences.current()['tokens'])
-    answer=result['answer']
-    retrieval.evidence(answer,refs)
+    if general:
+        result.update(review='General knowledge', detail='No personal records or prior chat sent to the model.')
+    elif not refs:
+        result.update(review='Missing evidence',detail='No qualifying passage. No chat model used.')
+    else:
+        reason = facts.guard(result['answer'],refs)
+        if reason:
+            result.update(answer='I could not support the generated answer. Review the excerpts below.',
+                          review='Answer withheld',detail=reason)
+        else:
+            result.update(review='Model summary',detail='Check the excerpts. Number and reference checks do not verify every claim.')
     with session() as db:
-        qid = db.execute("INSERT INTO chat(role,content) VALUES('user',?)", (question,)).lastrowid
-        msg = db.execute("INSERT INTO chat(role,content) VALUES('assistant',?)", (answer,)).lastrowid
-        # Keep original IDs even if a citation later disappears via CASCADE.
-        if refs and not docs:
-            db.execute("INSERT INTO turn_sources(answer,question,source_ids) VALUES(?,?,?)",
-                       (msg, qid, source_ids))
-        db.executemany("INSERT INTO citations SELECT ?,id,? FROM passages WHERE id=?",
-                       [(msg,r['number'],r['passage']) for r in refs])
-    return dict(result,**found)
+        db.execute('BEGIN IMMEDIATE')
+        if any(not db.execute('SELECT 1 FROM passages WHERE id=?',(r['passage'],)).fetchone() for r in refs):
+            found['sources'] = []
+            result.update(answer='A source changed during this answer. Please ask again.',
+                          review='Source changed',detail='Discarded the previous result.')
+        return save_turn(db,question,dict(result,**found),
+                         bool(found['sources'] and not docs and result['review']=='Model summary'))
+
+
+def save_turn(db,question,result,keep_context):
+    answer, refs = result['answer'], result['sources']
+    retrieval.evidence(answer,refs)
+    qid = db.execute("INSERT INTO chat(role,content) VALUES('user',?)", (question,)).lastrowid
+    msg = db.execute("INSERT INTO chat(role,content) VALUES('assistant',?)", (answer,)).lastrowid
+    # Keep original IDs even if a citation later disappears via CASCADE.
+    if keep_context:
+        db.execute("INSERT INTO turn_sources(answer,question,source_ids) VALUES(?,?,?)",
+                   (msg, qid, json.dumps(sorted(r['passage'] for r in refs))))
+    db.executemany("INSERT INTO citations SELECT ?,id,? FROM passages WHERE id=?",
+                   [(msg,r['number'],r['passage']) for r in refs])
+    db.execute("INSERT INTO answer_reviews VALUES(?,?,?,?)",
+               (msg,result['review'],result['detail'],len(refs)))
+    return result
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
@@ -239,6 +287,11 @@ class Handler(BaseHTTPRequestHandler):
                 if mode not in ("auto","documents","personal"):
                     raise ValueError("Choose a records mode to search.")
                 return self.send(memory.search(connect,str(data.get("question","")),mode=="documents" or data.get("docs") is True))
+            if self.path=="/api/facts":
+                q=str(data.get('question','')).strip()
+                if not q or len(q)>4000:
+                    raise ValueError("Enter a question up to 4,000 characters.")
+                return self.send(ask(q,None,None,mode=data.get("mode","auto"),check_only=True))
             if self.path in ("/api/chat","/api/benchmark","/api/load","/api/unload"):
                 engine=ENGINES[data["engine"]]
                 name=data["model"]

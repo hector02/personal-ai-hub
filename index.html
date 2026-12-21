@@ -9,7 +9,11 @@
 #modeHelp{display:block;margin:0 0 10px}#scope{max-width:65%}
 .source summary{overflow-wrap:anywhere}.source.quote summary{color:#9cebc3}
 .source.unverified summary{color:#f1cc85}
-</style></head><body><header><div><h1>◉ Personal AI Hub</h1><small>Local workspace · Prototype 0.5.1</small></div><div id="state" class="status">Checking local model…</div></header><main class="layout">
+.review{margin:10px 0;border-left:3px solid var(--accent);padding:5px 10px;font-size:13px;white-space:normal}
+.review summary{cursor:pointer;font-weight:600}
+.review.warn{border-color:#f7ba65;color:#ffd599}
+.actions{flex-wrap:wrap}#factHint{display:block;margin-top:6px}
+</style></head><body><header><div><h1>◉ Personal AI Hub</h1><small>Local workspace · Prototype 0.6</small></div><div id="state" class="status">Checking local model…</div></header><main class="layout">
 <section id="sources" class="panel">
 <div class="bar"><h2>Watched folders</h2><small id="activity" role="status"></small></div>
 <div class="sourceLine"><input id="path" aria-label="Full local folder path" placeholder="Paste a local folder path"><button class="primary" id="addRoot">Add folder</button><button id="scan">Scan now</button></div>
@@ -39,11 +43,19 @@
 <small>Results last until you refresh the page.</small></details>
 <div id="messages" class="messages"><div class="empty" id="empty"><h2>What would you like to know?</h2>Save a memory or import a document, then ask a question. You can also search your records without an AI model.</div></div><div class="compose"><label class="scope">Answer mode
 <select id="scope"><option value="auto">Auto</option><option value="general">General knowledge</option><option value="personal">Personal records</option><option value="documents">Documents only</option></select></label>
-<small id="modeHelp"></small><textarea id="question" rows="3" placeholder="Ask about your saved information…"></textarea><div class="actions"><button id="clear">Clear chat</button><button id="search">Search records</button><button class="primary" id="ask">Ask AI →</button></div><div class="error" id="error" role="alert"></div><div class="privacy">Localhost only. No external network requests by this application. Small models can make mistakes.</div></div></section></main>
+<small id="modeHelp"></small><textarea id="question" rows="3" placeholder="Ask about your saved information…"></textarea><div class="actions"><button id="clear">Clear chat</button><button id="search">Search records</button><button id="facts">Check facts</button><button class="primary" id="ask">Ask AI →</button></div><small id="factHint">Check facts works without a chat model. Ask for a project ID and its budget, launch date or manager.</small><div class="error" id="error" role="alert"></div><div class="privacy">Localhost only. No external network requests by this application. Small models can make mistakes.</div></div></section></main>
 <script>
 const $=id=>document.getElementById(id), token="__TOKEN__"; let busy=false, available=false;
 async function api(path,data){const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-Hub-Token':token},...(data===undefined?{}:{body:JSON.stringify(data)})});const v=await r.json();if(!r.ok)throw Error(v.error||r.status);return v}
-function msg(role,text,sources=[],meta=''){ $('empty')?.remove();let d=document.createElement('div');d.className='msg '+role;let lab=document.createElement('strong');lab.textContent=role==='user'?'You':role==='assistant'?'Local AI'+(meta?' · '+meta:''):'Search results';d.append(lab,document.createTextNode(text));for(const [i,s] of sources.entries()){const e=document.createElement('details');e.className='source';const summary=document.createElement('summary');const labels={quote:'Verified quote',unverified:'Cited by model · unverified',retrieved:'Retrieved only'};
+function msg(role,text,sources=[],meta='',review='',detail=''){ $('empty')?.remove();let d=document.createElement('div');d.className='msg '+role;let lab=document.createElement('strong');lab.textContent=role==='user'?'You':role==='assistant'?'Hub'+(meta?' · '+meta:''):'Search results';d.append(lab,document.createTextNode(text));
+if(review){
+ const block=document.createElement('details'),heading=document.createElement('summary');
+ const warn=/Conflict|Missing|Partial|withheld|changed/.test(review);
+ block.className='review'+(warn?' warn':'');block.open=warn;
+ heading.textContent=review+' · '+sources.length+' source passage'+(sources.length===1?'':'s');
+ block.append(heading,document.createTextNode(detail||''));d.append(block)
+}
+for(const [i,s] of sources.entries()){const e=document.createElement('details');e.className='source';const summary=document.createElement('summary');const labels={quote:'Verified quote',unverified:'Reference · unverified',retrieved:'Retrieved only'};
 e.className='source '+(s.evidence||'');
 summary.textContent=(role==='search'?'Search match':labels[s.evidence]||'Retrieved only')+' · ['+(s.number||i+1)+'] '+s.title+(s.page?' · page '+s.page:' · record '+s.id);const t=document.createElement('div');t.textContent=s.excerpt;e.append(summary,t);d.append(e)}$('messages').append(d);$('messages').scrollTop=$('messages').scrollHeight;return d}
 let idx={};
@@ -69,7 +81,7 @@ async function updateRecords(change){
  }
 }
 function showRecords(list){$('records').replaceChildren();for(const r of list){let d=document.createElement('div');d.className='record';let t=document.createElement('div');t.textContent=r.title;let s=document.createElement('small');s.textContent=r.kind+' · '+r.size+' chars';t.append(document.createElement('br'),s);let b=document.createElement('button');b.textContent='Delete';b.onclick=async()=>{if(confirm('Delete this record?'))await run(async()=>(async()=>{await updateRecords(await api('delete',{id:r.id}));$('messages').replaceChildren();await refresh(true)})())};d.append(t,b);$('records').append(d)}}
-function controls(){for(const id of [...fields,'testEngine','saveEngine','revert'])$(id).disabled=busy;$('scope').disabled=busy;$('reindex').disabled=busy||!idx.available||!idx.total;for(const key of ['save','import','clear','search','refresh','engine','model'])$(key).disabled=busy;for(const id of ['ask','load','unload','bench'])$(id).disabled=busy||!available;$('search').disabled=busy||$('scope').value==='general'}
+function controls(){for(const id of [...fields,'testEngine','saveEngine','revert'])$(id).disabled=busy;$('scope').disabled=busy;$('reindex').disabled=busy||!idx.available||!idx.total;for(const key of ['save','import','clear','search','refresh','engine','model'])$(key).disabled=busy;for(const id of ['ask','load','unload','bench'])$(id).disabled=busy||!available;$('facts').disabled=$('search').disabled=busy||$('scope').value==='general'}
 async function run(fn){if(busy)return;busy=true;controls();$('error').textContent='';try{await fn()}catch(e){$('error').textContent=e.message}finally{busy=false;controls()}}
 const modeHelp={
  auto:'Personal wording or reference codes can use your records. Other questions use general knowledge.',
@@ -79,7 +91,7 @@ const modeHelp={
 };
 function describeMode(){
  $('modeHelp').textContent=modeHelp[$('scope').value];
- $('search').disabled=busy||$('scope').value==='general'
+ $('facts').disabled=$('search').disabled=busy||$('scope').value==='general'
 }
 $('scope').onchange=()=>{
  try{if($('scope').value==='general')localStorage.setItem('hubGeneral','yes');
@@ -155,7 +167,7 @@ async function refresh(initial=false,apply=false){
    available=false;$('note').textContent='Saved model unavailable. Select a local model.';$('state').textContent='Choose a model';controls()
   }
  }
- showRecords(v.records);if(initial&&v.history.length){$('messages').replaceChildren();for(const h of v.history)msg(h.role,h.content,h.sources)}}
+ showRecords(v.records);if(initial&&v.history.length){$('messages').replaceChildren();for(const h of v.history)msg(h.role,h.content,h.sources,'',h.review,h.detail)}}
 function display(v,unit){return v==null?'—':v+unit}
 function metrics(r){return display(r.first_ms,' ms to first text')+' · '+display(r.tps,' tok/s')+' · '+r.seconds+' s · CPU '+display(r.cpu,'%')+' · RAM '+display(r.ram,'%')}
 for (const op of ['load','unload','bench']) $(op).onclick=()=>run(async()=>{
@@ -192,7 +204,24 @@ $('import').onclick=()=>run(async()=>{
  $('file').value='';await updateRecords(record);
 });
 $('search').onclick=()=>run(async()=>{let q=$('question').value.trim();if(!q)throw Error('Enter a search question.');let r=await api('search',{question:q,mode:$('scope').value});showIndex(r.index);msg('user',q);msg('search',r.sources.length?r.method+' matches':'No matching records.',r.sources);$('question').value=''});
-$('ask').onclick=()=>run(async()=>{let q=$('question').value.trim();if(!q)throw Error('Enter a question.');let pending=msg('assistant','Running locally…');try{let r=await api('chat',{question:q,mode:$('scope').value,...selected()});pending.remove();if(r.index)showIndex(r.index);msg('user',q);msg('assistant',r.answer,r.sources,r.scope==='general'?'General · '+metrics(r):(r.scope==='documents'?'Documents':'Personal')+' · '+(r.skipped?'No matches':r.method+' · '+metrics(r)));$('question').value=''}catch(e){pending.remove();throw e}});
+function sendQuestion(checkOnly){
+ return run(async()=>{
+  const q=$('question').value.trim();
+  if(!q)throw Error('Enter a question.');
+  const pending=msg('assistant','Checking locally…');
+  try{
+   const r=await api(checkOnly?'facts':'chat',{question:q,mode:$('scope').value,...(checkOnly?{}:selected())});
+   pending.remove();
+   if(r.index)showIndex(r.index);
+   msg('user',q);
+   const meta=r.skipped?r.method:r.method+' · '+metrics(r);
+   msg('assistant',r.answer,r.sources,meta,r.review,r.detail);
+   $('question').value=''
+  }catch(e){pending.remove();throw e}
+ })
+}
+$('ask').onclick=()=>sendQuestion(false);
+$('facts').onclick=()=>sendQuestion(true);
 $('clear').onclick=()=>run(async()=>{if(confirm('Delete all saved chat messages? Memory and documents are kept.')){await api('clear-chat',{});$('messages').replaceChildren();}});
 $('refresh').onclick=()=>run(()=>refresh());$('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ask').click()}});
 let lastRoots='',syncBusy=false;
